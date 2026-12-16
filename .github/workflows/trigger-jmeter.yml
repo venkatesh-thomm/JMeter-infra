@@ -1,0 +1,43 @@
+name: Trigger JMeter on Fargate
+
+on:
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure AWS credentials with OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Invoke Lambda
+        env:
+          LAMBDA_FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME }}
+        run: |
+          payload=$(jq -n \
+            --arg repository "$GITHUB_REPOSITORY" \
+            --arg ref "$GITHUB_REF" \
+            --arg sha "$GITHUB_SHA" \
+            '{source: "github-actions", repository: $repository, ref: $ref, sha: $sha}')
+
+          result=$(aws lambda invoke \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --cli-binary-format raw-in-base64-out \
+            --payload "$payload" \
+            response.json)
+
+          cat response.json
+          if jq -e 'has("FunctionError")' <<< "$result" > /dev/null; then
+            echo "Lambda invocation failed."
+            exit 1
+          fi

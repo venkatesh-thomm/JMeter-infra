@@ -1,0 +1,11 @@
+aws_region                       = "us-east-1"
+github_repository                = "venkatesh-thomm/JMeter-infra"
+github_branch                    = "dev"
+
+private_subnet_tag_key   = "private-sub"
+private_subnet_tag_value = "private"
+
+ecs_cluster_name                  = "jmeter_ecs"
+ecs_task_definition_family        = "jmeter_task"
+ecs_task_security_group_tag_key   = "jmeter_ecs_sg"
+ecs_task_security_group_tag_value = "jmeter"
