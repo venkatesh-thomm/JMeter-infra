@@ -18,8 +18,9 @@ terraform/
   terraform.tfvars.example
 ```
 
-Terraform creates the Lambda, IAM roles, and networking endpoints. It does not
-create the VPC, ECS cluster/task definition, ECR repository, or JMeter image.
+Terraform creates the Lambda, ECS cluster/task definition, IAM roles, security
+groups, log groups, and VPC endpoints. It uses the existing default VPC and ECR
+repository/image; it does not create them.
 Terraform discovers the AWS default VPC, then finds tagged private subnets
 inside it and uses the same subnet set for Lambda and Fargate. You do not need
 to provide a VPC ID.
@@ -37,11 +38,12 @@ directory before applying rather than trying to create a duplicate:
 terraform import aws_iam_openid_connect_provider.github_actions arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com
 ```
 
-Ensure the existing Fargate task definition uses `awsvpc`, has Fargate
-compatibility, references the ECR JMeter image, and sets the JMeter command,
-CPU, memory, and task execution role. Terraform reads the execution/task role
-ARNs from the task definition and grants the Lambda `iam:PassRole` only for
-those roles.
+The existing ECR repository must contain the JMeter image tag configured by
+`ecr_repository_name` and `ecr_image_tag` (defaults: `nginx-test:latest`).
+Terraform creates a Fargate-compatible task definition and its execution role.
+It uses the image's built-in command by default; set `jmeter_command` only if
+the image requires an explicit command or JMX test path. The default task size
+is 512 CPU units and 1024 MiB memory.
 
 The GitHub Actions IAM trust policy is restricted to the configured repository
 and branch. Its permissions allow it to invoke only the Lambda created here.
@@ -66,20 +68,15 @@ intended private subnet in that VPC has the configured `private_subnet_tag_key`
 and `private_subnet_tag_value` (the current AWS account uses `Name` values
 containing `private`, selected by `*private*`).
 Terraform selects all matching subnets and discovers their associated route
-tables. It also includes the VPC's main route table to cover subnets without an
-explicit route-table association. AWS default VPCs commonly contain public
-subnets only, so create/tag private subnets there if needed.
+tables. The selected private subnets must have explicit route-table
+associations. AWS default VPCs commonly contain public subnets only, so
+create/tag private subnets there if needed.
 
-Set `ecs_cluster_name` and `ecs_task_definition_family` to identify the existing
-resources (the example uses `jmeter_ecs` and `jmeter_task`). Terraform looks up
-the cluster and latest active task-definition revision (or use `family:revision`
-to pin one). Tag the task security group with the configured
-`ecs_task_security_group_tag_key` and `ecs_task_security_group_tag_value`
-(the example uses `jmeter_ecs_sg=jmeter`); the matching tag must identify
-exactly one security group in the VPC.
+`ecs_cluster_name` and `ecs_task_definition_family` name the new resources
+(defaults: `jmeter_ecs` and `jmeter_task`). Terraform creates the task security
+group and execution role, so you do not need to supply their IDs or role ARNs.
 
-For private subnets without NAT, keep `create_vpc_endpoints = true`. This
-configuration creates:
+This configuration creates:
 
 - `ecr.api` for ECR authorization and API requests.
 - `ecr.dkr` for image manifest and layer download requests.
@@ -88,11 +85,10 @@ configuration creates:
 - The ECS endpoint for the Lambda's `RunTask` API call.
 - The CloudWatch Logs endpoint for Fargate task logs.
 
-The Lambda security group and Fargate task security group must be able to reach
-the interface endpoints on TCP 443. The task security group also needs whatever
-outbound connectivity the JMeter target requires. If these endpoints already
-exist, set `create_vpc_endpoints = false` and confirm equivalent endpoint,
-private-DNS, security-group, and route-table configuration is in place.
+The Lambda and Fargate task security groups can reach the interface endpoints
+on TCP 443. Task egress is limited to these AWS endpoints and HTTPS to S3 image
+layers. Per your selection, the task cannot reach JMeter test targets until you
+add a narrowly scoped egress rule for an authorized target.
 
 ## Configure GitHub Actions
 
@@ -115,7 +111,7 @@ create:
 | `AWS_REGION` | The same AWS region configured in Terraform |
 | `LAMBDA_FUNCTION_NAME` | `github_actions_lambda_name` Terraform output |
 
-The workflow runs on pushes to `dev` and can also be started with
+The workflow is manually started with
 **Actions → Trigger JMeter on Fargate → Run workflow**. The workflow branch and
 Terraform `github_branch` must match; the IAM trust policy intentionally rejects
 other branches.

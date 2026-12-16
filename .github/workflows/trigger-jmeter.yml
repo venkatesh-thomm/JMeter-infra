@@ -1,9 +1,6 @@
 name: Trigger JMeter on Fargate
 
 on:
-  push:
-    branches:
-      - dev
   workflow_dispatch:
 
 permissions:

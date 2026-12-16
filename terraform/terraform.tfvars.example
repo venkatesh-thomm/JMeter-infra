@@ -7,5 +7,5 @@ private_subnet_tag_value = "*private*"
 
 ecs_cluster_name                  = "jmeter_ecs"
 ecs_task_definition_family        = "jmeter_task"
-ecs_task_security_group_tag_key   = "jmeter_ecs_sg"
-ecs_task_security_group_tag_value = "jmeter"
+ecr_repository_name               = "nginx-test"
+ecr_image_tag                     = "latest"

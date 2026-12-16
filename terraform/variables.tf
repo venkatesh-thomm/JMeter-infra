@@ -27,34 +27,46 @@ variable "private_subnet_tag_value" {
   default     = "*private*"
 }
 
-variable "create_vpc_endpoints" {
-  description = "Create ECR API/Docker, ECS, CloudWatch Logs, and S3 endpoints."
-  type        = bool
-  default     = true
-}
-
 variable "ecs_cluster_name" {
-  description = "Name of the existing ECS cluster to look up."
+  description = "Name for the ECS cluster Terraform creates."
   type        = string
-  default     = "jmeter"
+  default     = "jmeter_ecs"
 }
 
 variable "ecs_task_definition_family" {
-  description = "Task definition family or family:revision; the latest active revision is used when omitted."
+  description = "Family name for the Fargate task definition Terraform creates."
   type        = string
-  default     = "jmeter"
+  default     = "jmeter_task"
 }
 
-variable "ecs_task_security_group_tag_key" {
-  description = "Tag key used to look up the Fargate task security group in the AWS default VPC."
+variable "ecr_repository_name" {
+  description = "Existing ECR repository containing the JMeter image."
   type        = string
-  default     = "jmeter"
+  default     = "nginx-test"
 }
 
-variable "ecs_task_security_group_tag_value" {
-  description = "Tag value used to look up the Fargate task security group in the AWS default VPC."
+variable "ecr_image_tag" {
+  description = "Tag of the JMeter image in the ECR repository."
   type        = string
-  default     = "jmeter"
+  default     = "latest"
+}
+
+variable "jmeter_command" {
+  description = "Optional container command argv; empty uses the ECR image's default command."
+  type        = list(string)
+  default     = []
+}
+
+variable "jmeter_cpu" {
+  description = "Fargate task CPU units."
+  type        = string
+  default     = "512"
+}
+
+variable "jmeter_memory" {
+  description = "Fargate task memory in MiB."
+  type        = string
+  default     = "1024"
 }
 
 variable "github_branch" {
@@ -64,7 +76,7 @@ variable "github_branch" {
 }
 
 variable "lambda_log_retention_days" {
-  description = "CloudWatch Logs retention period for the Lambda."
+  description = "CloudWatch Logs retention period for Lambda and JMeter task logs."
   type        = number
   default     = 7
 }

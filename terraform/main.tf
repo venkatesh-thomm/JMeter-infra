@@ -34,36 +34,8 @@ data "aws_route_tables" "private_subnets" {
   }
 }
 
-data "aws_route_tables" "main" {
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.selected.id]
-  }
-
-  filter {
-    name   = "association.main"
-    values = ["true"]
-  }
-}
-
-data "aws_ecs_cluster" "jmeter" {
-  cluster_name = var.ecs_cluster_name
-}
-
-data "aws_ecs_task_definition" "jmeter" {
-  task_definition = var.ecs_task_definition_family
-}
-
-data "aws_security_group" "ecs_task" {
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.selected.id]
-  }
-
-  filter {
-    name   = "tag:${var.ecs_task_security_group_tag_key}"
-    values = [var.ecs_task_security_group_tag_value]
-  }
+data "aws_ecr_repository" "jmeter" {
+  name = var.ecr_repository_name
 }
 
 resource "aws_iam_openid_connect_provider" "github_actions" {
@@ -74,17 +46,7 @@ resource "aws_iam_openid_connect_provider" "github_actions" {
 locals {
   private_subnet_ids = data.aws_subnets.private.ids
 
-  private_route_table_ids = distinct(concat(
-    length(data.aws_route_tables.private_subnets) > 0 ? data.aws_route_tables.private_subnets[0].ids : [],
-    data.aws_route_tables.main.ids
-  ))
-
-  ecs_task_role_arns = [
-    for role_arn in [
-      data.aws_ecs_task_definition.jmeter.execution_role_arn,
-      data.aws_ecs_task_definition.jmeter.task_role_arn
-    ] : role_arn if role_arn != null && role_arn != ""
-  ]
+  private_route_table_ids = length(data.aws_route_tables.private_subnets) > 0 ? data.aws_route_tables.private_subnets[0].ids : []
 
   endpoint_services = {
     ecr_api = "ecr.api"
@@ -95,7 +57,7 @@ locals {
 
   endpoint_source_security_group_ids = toset(concat(
     [aws_security_group.github_lambda.id],
-    [data.aws_security_group.ecs_task.id]
+    [aws_security_group.ecs_task.id]
   ))
 }
 
@@ -105,25 +67,50 @@ resource "aws_security_group" "github_lambda" {
   vpc_id      = data.aws_vpc.selected.id
 
   egress {
-    description = "Allow HTTPS to VPC endpoints and AWS APIs"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    description     = "HTTPS to interface VPC endpoints"
+    from_port       = 443
+    to_port         = 443
+    protocol        = "tcp"
+    security_groups = [aws_security_group.vpc_endpoints.id]
+  }
+}
+
+resource "aws_security_group" "ecs_task" {
+  name        = "${var.name_prefix}-ecs-task"
+  description = "Fargate task; egress is limited to AWS VPC endpoints"
+  vpc_id      = data.aws_vpc.selected.id
+
+  egress {
+    description     = "HTTPS to interface VPC endpoints"
+    from_port       = 443
+    to_port         = 443
+    protocol        = "tcp"
+    security_groups = [aws_security_group.vpc_endpoints.id]
+  }
+
+  egress {
+    description     = "HTTPS to ECR image layers in S3"
+    from_port       = 443
+    to_port         = 443
+    protocol        = "tcp"
+    prefix_list_ids = [aws_vpc_endpoint.s3.prefix_list_id]
+  }
+
+  tags = {
+    Name = "${var.name_prefix}-ecs-task"
   }
 }
 
 resource "aws_security_group" "vpc_endpoints" {
-  count       = var.create_vpc_endpoints ? 1 : 0
   name        = "${var.name_prefix}-vpc-endpoints"
   description = "HTTPS ingress to AWS interface endpoints"
   vpc_id      = data.aws_vpc.selected.id
 }
 
 resource "aws_vpc_security_group_ingress_rule" "endpoint_https" {
-  for_each = var.create_vpc_endpoints ? local.endpoint_source_security_group_ids : toset([])
+  for_each = local.endpoint_source_security_group_ids
 
-  security_group_id            = aws_security_group.vpc_endpoints[0].id
+  security_group_id            = aws_security_group.vpc_endpoints.id
   referenced_security_group_id = each.value
   description                  = "HTTPS from Lambda and Fargate tasks"
   ip_protocol                  = "tcp"
@@ -132,25 +119,30 @@ resource "aws_vpc_security_group_ingress_rule" "endpoint_https" {
 }
 
 resource "aws_vpc_endpoint" "interface" {
-  for_each = var.create_vpc_endpoints ? local.endpoint_services : {}
+  for_each = local.endpoint_services
 
   vpc_id              = data.aws_vpc.selected.id
   service_name        = "com.amazonaws.${data.aws_region.current.name}.${each.value}"
   vpc_endpoint_type   = "Interface"
   subnet_ids          = local.private_subnet_ids
-  security_group_ids  = [aws_security_group.vpc_endpoints[0].id]
+  security_group_ids  = [aws_security_group.vpc_endpoints.id]
   private_dns_enabled = true
 
   depends_on = [aws_vpc_security_group_ingress_rule.endpoint_https]
 }
 
 resource "aws_vpc_endpoint" "s3" {
-  count = var.create_vpc_endpoints ? 1 : 0
-
   vpc_id            = data.aws_vpc.selected.id
   service_name      = "com.amazonaws.${data.aws_region.current.name}.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = local.private_route_table_ids
+
+  lifecycle {
+    precondition {
+      condition     = length(local.private_route_table_ids) > 0
+      error_message = "No explicit route tables are associated with the selected private subnets."
+    }
+  }
 }
 
 data "archive_file" "github_actions" {
@@ -179,6 +171,65 @@ resource "aws_iam_role_policy_attachment" "lambda_vpc_access" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+resource "aws_ecs_cluster" "jmeter" {
+  name = var.ecs_cluster_name
+}
+
+resource "aws_iam_role" "ecs_task_execution" {
+  name = "${var.name_prefix}-ecs-task-execution"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Principal = {
+        Service = "ecs-tasks.amazonaws.com"
+      }
+      Action = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ecs_task_execution" {
+  role       = aws_iam_role.ecs_task_execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+resource "aws_cloudwatch_log_group" "jmeter_task" {
+  name              = "/ecs/${var.name_prefix}-jmeter"
+  retention_in_days = var.lambda_log_retention_days
+}
+
+resource "aws_ecs_task_definition" "jmeter" {
+  family                   = var.ecs_task_definition_family
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = var.jmeter_cpu
+  memory                   = var.jmeter_memory
+  execution_role_arn       = aws_iam_role.ecs_task_execution.arn
+
+  container_definitions = jsonencode([
+    merge(
+      {
+        name      = "jmeter"
+        image     = "${data.aws_ecr_repository.jmeter.repository_url}:${var.ecr_image_tag}"
+        essential = true
+        logConfiguration = {
+          logDriver = "awslogs"
+          options = {
+            "awslogs-group"         = aws_cloudwatch_log_group.jmeter_task.name
+            "awslogs-region"        = var.aws_region
+            "awslogs-stream-prefix" = "jmeter"
+          }
+        }
+      },
+      length(var.jmeter_command) > 0 ? { command = var.jmeter_command } : {}
+    )
+  ])
+
+  depends_on = [aws_iam_role_policy_attachment.ecs_task_execution]
+}
+
 resource "aws_iam_role_policy" "github_lambda" {
   name = "${var.name_prefix}-run-ecs"
   role = aws_iam_role.github_lambda.id
@@ -189,23 +240,23 @@ resource "aws_iam_role_policy" "github_lambda" {
       [{
         Effect   = "Allow"
         Action   = ["ecs:RunTask"]
-        Resource = [data.aws_ecs_task_definition.jmeter.arn]
+        Resource = [aws_ecs_task_definition.jmeter.arn]
         Condition = {
           ArnEquals = {
-            "ecs:cluster" = data.aws_ecs_cluster.jmeter.arn
+            "ecs:cluster" = aws_ecs_cluster.jmeter.arn
           }
         }
       }],
-      length(local.ecs_task_role_arns) > 0 ? [{
+      [{
         Effect   = "Allow"
         Action   = ["iam:PassRole"]
-        Resource = local.ecs_task_role_arns
+        Resource = [aws_iam_role.ecs_task_execution.arn]
         Condition = {
           StringEquals = {
             "iam:PassedToService" = "ecs-tasks.amazonaws.com"
           }
         }
-      }] : []
+      }]
     )
   })
 }
@@ -239,10 +290,10 @@ resource "aws_lambda_function" "github_actions" {
 
   environment {
     variables = {
-      ECS_CLUSTER_ARN         = data.aws_ecs_cluster.jmeter.arn
-      ECS_TASK_DEFINITION_ARN = data.aws_ecs_task_definition.jmeter.arn
+      ECS_CLUSTER_ARN         = aws_ecs_cluster.jmeter.arn
+      ECS_TASK_DEFINITION_ARN = aws_ecs_task_definition.jmeter.arn
       ECS_SUBNET_IDS          = join(",", local.private_subnet_ids)
-      ECS_SECURITY_GROUP_ID   = data.aws_security_group.ecs_task.id
+      ECS_SECURITY_GROUP_ID   = aws_security_group.ecs_task.id
     }
   }
 
