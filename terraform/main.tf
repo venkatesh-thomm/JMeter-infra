@@ -46,6 +46,8 @@ locals {
 
   private_route_table_ids = length(data.aws_route_tables.private_subnets) > 0 ? data.aws_route_tables.private_subnets[0].ids : []
 
+  github_oidc_subject = "repo:${replace(var.github_repository, "/", "@${var.github_owner_id}/")}@${var.github_repository_id}:ref:refs/heads/${var.github_branch}"
+
   endpoint_services = {
     ecr_api = "ecr.api"
     ecr_dkr = "ecr.dkr"
@@ -316,7 +318,7 @@ resource "aws_iam_role" "github_actions" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}"
+          "token.actions.githubusercontent.com:sub" = local.github_oidc_subject
         }
       }
     }]

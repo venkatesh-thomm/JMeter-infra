@@ -30,7 +30,10 @@ to provide a VPC ID.
 Terraform creates the AWS IAM OIDC provider for
 `https://token.actions.githubusercontent.com` with the `sts.amazonaws.com`
 audience, along with a role that trusts only the configured repository and
-branch. AWS supports one provider per issuer per account. If this provider
+branch using GitHub's immutable owner and repository IDs. The default IDs
+belong to `venkatesh-thomm/JMeter-infra`; update `github_owner_id` and
+`github_repository_id` when deploying from a different repository. AWS supports
+one provider per issuer per account. If this provider
 already exists, run `terraform init` first, then import it from the `terraform`
 directory before applying rather than trying to create a duplicate:
 
@@ -109,7 +112,7 @@ create:
 | --- | --- |
 | `AWS_ROLE_ARN` | `github_actions_role_arn` Terraform output |
 | `AWS_REGION` | The same AWS region configured in Terraform |
-| `LAMBDA_FUNCTION_NAME` | `github_actions_lambda_name` Terraform output |
+| `LAMBDA_FUNCTION_NAME` | `github_actions_lambda_name` Terraform output (plain name only; no quotes) |
 
 The workflow is manually started with
 **Actions → Trigger JMeter on Fargate → Run workflow**. The workflow branch and

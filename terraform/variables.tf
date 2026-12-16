@@ -9,6 +9,18 @@ variable "github_repository" {
   default     = "venkatesh-thomm/JMeter-infra"
 }
 
+variable "github_owner_id" {
+  description = "Immutable numeric ID of the GitHub user or organization that owns the repository."
+  type        = string
+  default     = "46835167"
+}
+
+variable "github_repository_id" {
+  description = "Immutable numeric ID of the GitHub repository."
+  type        = string
+  default     = "1498765022"
+}
+
 variable "name_prefix" {
   description = "Prefix used for names of resources created by this configuration."
   type        = string

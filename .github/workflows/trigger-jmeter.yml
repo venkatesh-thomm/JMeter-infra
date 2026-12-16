@@ -21,6 +21,12 @@ jobs:
         env:
           LAMBDA_FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME }}
         run: |
+          lambda_function_name="$(printf '%s' "$LAMBDA_FUNCTION_NAME" | tr -d '\r\n')"
+          if [[ ! "$lambda_function_name" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::LAMBDA_FUNCTION_NAME must be the plain Lambda function name from Terraform output."
+            exit 1
+          fi
+
           payload=$(jq -n \
             --arg repository "$GITHUB_REPOSITORY" \
             --arg ref "$GITHUB_REF" \
@@ -28,7 +34,7 @@ jobs:
             '{source: "github-actions", repository: $repository, ref: $ref, sha: $sha}')
 
           result=$(aws lambda invoke \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --function-name "$lambda_function_name" \
             --cli-binary-format raw-in-base64-out \
             --payload "$payload" \
             response.json)
