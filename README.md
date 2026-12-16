@@ -9,6 +9,9 @@ must reference the JMeter image in ECR.
 
 ```text
 .github/workflows/trigger-jmeter.yml
+jmeter/
+  Dockerfile
+  dummy-smoke.jmx
 terraform/
   lambda/handler.py
   main.tf
@@ -41,12 +44,30 @@ directory before applying rather than trying to create a duplicate:
 terraform import aws_iam_openid_connect_provider.github_actions arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com
 ```
 
-The existing ECR repository must contain the JMeter image tag configured by
-`ecr_repository_name` and `ecr_image_tag` (defaults: `nginx-test:latest`).
+The existing ECR repository must contain the image tag configured by
+`ecr_repository_name` and `ecr_image_tag` (defaults: `jmeter:dummy-smoke`).
 Terraform creates a Fargate-compatible task definition and its execution role.
-It uses the image's built-in command by default; set `jmeter_command` only if
-the image requires an explicit command or JMX test path. The default task size
-is 512 CPU units and 1024 MiB memory.
+The default command runs JMeter in non-GUI mode with the included one-user,
+one-iteration dummy plan. This plan uses a local `DebugSampler`; it validates
+JMeter startup but does not send requests to an application. The default task
+size is 512 CPU units and 1024 MiB memory.
+
+## Build the dummy JMeter image
+
+The test plan must be included in the container image for Fargate to read it.
+Build and push a separate tag based on the existing JMeter image:
+
+```powershell
+$registry = "210006515453.dkr.ecr.us-east-1.amazonaws.com"
+aws ecr get-login-password --region us-east-1 |
+  docker login --username AWS --password-stdin $registry
+docker build -t "$registry/jmeter:dummy-smoke" .\jmeter
+docker push "$registry/jmeter:dummy-smoke"
+```
+
+Push this image before applying Terraform. The plan makes no external network
+requests; replace it with a real `.jmx` plan and allow narrowly scoped egress
+before targeting an application.
 
 The GitHub Actions IAM trust policy is restricted to the configured repository
 and branch. Its permissions allow it to invoke only the Lambda created here.
@@ -121,3 +142,20 @@ other branches.
 
 Do not store AWS access keys in GitHub. The workflow uses GitHub's short-lived
 OIDC credentials.
+
+## Run and inspect the smoke test
+
+1. In the repository, open **Actions → Trigger JMeter on Fargate → Run
+   workflow** and select `dev`.
+2. Confirm the job succeeds and the **Invoke Lambda** step returns a task ARN.
+   The workflow only confirms that Lambda accepted the request; it does not
+   wait for the Fargate task to finish.
+3. In the AWS console, open **ECS → Clusters → jmeter_ecs → Tasks**. The smoke
+   task should reach `STOPPED` with container exit code `0`.
+4. Open **CloudWatch → Log groups → `/ecs/jmeter-jmeter`** and inspect the
+   newest `jmeter/...` log stream. A successful dummy run reports one sample
+   and `Err: 0`.
+
+The included dummy plan runs a local `DebugSampler`; it sends no HTTP requests
+and does not measure an application. Replace it with a real `.jmx` test plan
+and allow narrowly scoped network access before testing an application.

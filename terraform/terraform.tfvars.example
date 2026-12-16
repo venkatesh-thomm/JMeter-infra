@@ -7,5 +7,6 @@ private_subnet_tag_value = "*private*"
 
 ecs_cluster_name                  = "jmeter_ecs"
 ecs_task_definition_family        = "jmeter_task"
-ecr_repository_name               = "nginx-test"
-ecr_image_tag                     = "latest"
+ecr_repository_name               = "jmeter"
+ecr_image_tag                     = "dummy-smoke"
+jmeter_command                    = ["-n", "-t", "/tests/dummy-smoke.jmx"]

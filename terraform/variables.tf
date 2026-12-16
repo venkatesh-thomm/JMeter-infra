@@ -54,19 +54,19 @@ variable "ecs_task_definition_family" {
 variable "ecr_repository_name" {
   description = "Existing ECR repository containing the JMeter image."
   type        = string
-  default     = "nginx-test"
+  default     = "jmeter"
 }
 
 variable "ecr_image_tag" {
   description = "Tag of the JMeter image in the ECR repository."
   type        = string
-  default     = "latest"
+  default     = "dummy-smoke"
 }
 
 variable "jmeter_command" {
-  description = "Optional container command argv; empty uses the ECR image's default command."
+  description = "JMeter CLI arguments passed to the container image."
   type        = list(string)
-  default     = []
+  default     = ["-n", "-t", "/tests/dummy-smoke.jmx"]
 }
 
 variable "jmeter_cpu" {
