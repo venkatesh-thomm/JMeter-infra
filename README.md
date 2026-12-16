@@ -63,7 +63,8 @@ terraform apply
 
 Terraform uses the AWS default VPC in the configured region. Make sure every
 intended private subnet in that VPC has the configured `private_subnet_tag_key`
-and `private_subnet_tag_value` (the example uses `private-sub=private`).
+and `private_subnet_tag_value` (the current AWS account uses `Name` values
+containing `private`, selected by `*private*`).
 Terraform selects all matching subnets and discovers their associated route
 tables. It also includes the VPC's main route table to cover subnets without an
 explicit route-table association. AWS default VPCs commonly contain public

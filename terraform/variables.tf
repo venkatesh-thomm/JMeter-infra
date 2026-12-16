@@ -18,13 +18,13 @@ variable "name_prefix" {
 variable "private_subnet_tag_key" {
   description = "Tag key used to discover private subnets inside the AWS default VPC."
   type        = string
-  default     = "private-sub"
+  default     = "Name"
 }
 
 variable "private_subnet_tag_value" {
-  description = "Tag value used to discover private subnets inside the AWS default VPC."
+  description = "Tag value or wildcard pattern used to discover private subnets inside the AWS default VPC."
   type        = string
-  default     = "private"
+  default     = "*private*"
 }
 
 variable "create_vpc_endpoints" {
