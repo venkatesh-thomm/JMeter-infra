@@ -2,8 +2,6 @@
 
 
 
-data "aws_region" "current" {}
-
 data "aws_vpc" "selected" {
   default = true
 }
@@ -55,10 +53,10 @@ locals {
     logs    = "logs"
   }
 
-  endpoint_source_security_group_ids = toset(concat(
-    [aws_security_group.github_lambda.id],
-    [aws_security_group.ecs_task.id]
-  ))
+  endpoint_source_security_group_ids = {
+    github_lambda = aws_security_group.github_lambda.id
+    ecs_task      = aws_security_group.ecs_task.id
+  }
 }
 
 resource "aws_security_group" "github_lambda" {
@@ -122,7 +120,7 @@ resource "aws_vpc_endpoint" "interface" {
   for_each = local.endpoint_services
 
   vpc_id              = data.aws_vpc.selected.id
-  service_name        = "com.amazonaws.${data.aws_region.current.name}.${each.value}"
+  service_name        = "com.amazonaws.${var.aws_region}.${each.value}"
   vpc_endpoint_type   = "Interface"
   subnet_ids          = local.private_subnet_ids
   security_group_ids  = [aws_security_group.vpc_endpoints.id]
@@ -133,7 +131,7 @@ resource "aws_vpc_endpoint" "interface" {
 
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = data.aws_vpc.selected.id
-  service_name      = "com.amazonaws.${data.aws_region.current.name}.s3"
+  service_name      = "com.amazonaws.${var.aws_region}.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = local.private_route_table_ids
 
